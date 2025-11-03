@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>ColoGestos 3D — Final</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- A-Frame: motor WebVR/WebXR para crear la escena 3D en el navegador -->
+  <script src="https://aframe.io/releases/1.4.1/aframe.min.js"></script>
+  <style>
+    /* Estilos básicos de la página y del panel UI */
+    body { margin:0; font-family: Arial, sans-serif; overflow:hidden; }
+    /* El canvas de A-Frame ocupa toda la ventana */
+    a-scene { position: fixed; top:0; left:0; width:100%; height:100%; z-index:0; }
+    /* Panel 2D con controles e información (sobre la escena 3D) */
+    #ui {
+      position: absolute; top: 12px; left: 12px; z-index: 10;
+      max-width: 380px; background: rgba(210, 177, 177, 0.96);
+      padding: 14px; border-radius: 10px; box-shadow: 0 6px 22px rgba(251, 235, 235, 0.18);
+    }
+    #ui h3 { margin: 0 0 8px 0; font-size:18px; }
+    #wordline { margin-top:8px; font-weight:600; }
+    #translation { margin-top:6px; color:#333; }
+    button { margin-top:8px; margin-right:6px; padding:6px 10px; border-radius:6px; border:1px solid #bfbfbf; background:#af7272; cursor:pointer; }
+    button:hover{ background:#b16969; }
+    .legend { margin-top:10px; font-size:13px; color:#333; line-height:1.35; }
+    .note { margin-top:8px; font-size:12px; color:#666; }
+    .small { font-size:12px; color:#666; margin-top:6px; }
+  </style>
+</head>
+<body>
+
+<!--
+  Panel 2D (HTML) con instrucciones y controles.
+  Este bloque no afecta directamente la escena 3D: sirve como UI complementaria.
+-->
+<div id="ui">
+  <h3>ColoGestos 3D — Interactivo</h3>
+  <div class="small">Haz clic en las fichas 3D (izquierda) para añadir tokens a la frase (derecha).</div>
+  <div id="wordline">Frase: <span id="phrase">[vacía]</span></div>
+  <div id="translation">Traducción: <span id="trans">[—]</span></div>
+  <div style="margin-top:10px;">
+    <!-- Controles: UNDO borra el último token, CLEAR borra la frase completa, EXPORT genera un .asm (texto), toggleSound activa/desactiva sonido -->
+    <button id="undo">UNDO</button>
+    <button id="clear">CLEAR</button>
+    <button id="export">Exportar .asm</button>
+    <button id="toggleSound">Sonido: ON</button>
+  </div>
+  <div class="legend">
+    <strong>Leyenda (ColoGestos)</strong><br>
+    🔴 Rojo = Yo | 🔵 Azul = Tú | 🟣 Morado = Él/Ella | 🟠 Naranja = Nosotros | 🟤 Marrón = Ellos<br>
+    🟢 Comer | ⚪ Estudiar | ⚫ Dormir | ⚙️ Trabajar | 🟡 Casa<br>
+    ✊ Afirmación | ✋ Negación | ☝️ Pregunta | 👍 Felicidad | 😢 Tristeza | 👀 Atención
+  </div>
+</div>
+
+<!-- Escena 3D creada con A-Frame: contiene cámara, plano de suelo, tokens y área de frase 3D -->
+<a-scene background="color:#bcd08a ">
+  <a-entity camera position="0 1.6 6" look-controls>
+    <!-- Cursor que usa el ratón para 'apuntar' elementos en la escena -->
+    <a-entity cursor="rayOrigin: mouse" geometry="primitive:ring; radiusInner:0.01; radiusOuter:0.02" material="color: black" position="0.9 0 -1"></a-entity>
+  </a-entity>
+
+  <!-- Suelo / plano base -->
+  <a-plane rotation="-90 0 0" width="24" height="24" color="#f7b5b5" position="0 0 0"></a-plane>
+
+  <!-- Panel con fichas/tokens (pronombres, acciones) -->
+  <a-entity id="tokensPanel" position="-2.5 2.5 -2">
+    
+    <a-entity id="pronouns" position="0 0.6 0">
+      <a-entity position="-2 0 0">
+        <!-- token-data: cadena con pares clave:valor separados por ';' que el script parsea -->
+        <a-circle class="token" token-data="key:ROJO;label:Yo;display:🔴;type:PRONOUN" radius="0.45" color="#e74c3c"></a-circle>
+      </a-entity>
+      <a-entity position="-0.8 0 0">
+        <a-circle class="token" token-data="key:AZUL;label:Tú;display:🔵;type:PRONOUN" radius="0.45" color="#3498db"></a-circle>
+      </a-entity>
+      <a-entity position="0.4 0 0">
+        <a-circle class="token" token-data="key:MORADO;label:Él/Ella;display:🟣;type:PRONOUN" radius="0.45" color="#9b59b6"></a-circle>
+      </a-entity>
+      <a-entity position="1.6 0 0">
+        <a-circle class="token" token-data="key:NARANJA;label:Nosotros;display:🟠;type:PRONOUN" radius="0.45" color="#e67e22"></a-circle>
+      </a-entity>
+      <a-entity position="2.8 0 0">
+        <a-circle class="token" token-data="key:MARRON;label:Ellos;display:🟤;type:PRONOUN" radius="0.45" color="#8b5a2b"></a-circle>
+      </a-entity>
+
+    <a-entity id="actions" position="0 -1.4 0">
+      <a-entity position="-2 0 0">
+        <a-circle class="token" token-data="key:COMER;label:Comer;display:🟢;type:ACTION" radius="0.42" color="#2ecc71"></a-circle>
+      </a-entity>
+      <a-entity position="-0.8 0 0">
+        <a-circle class="token" token-data="key:ESTUDIAR;label:Estudiar;display:⚪;type:ACTION" radius="0.42" color="#ecf0f1"></a-circle>
+      </a-entity>
+      <a-entity position="0.4 0 0">
+        <a-circle class="token" token-data="key:DORMIR;label:Dormir;display:⚫;type:ACTION" radius="0.42" color="#2d3436"></a-circle>
+      </a-entity>
+      <a-entity position="1.6 0 0">
+        <a-circle class="token" token-data="key:TRABAJAR;label:Trabajar;display:⚙️;type:ACTION" radius="0.42" color="#95a5a6"></a-circle>
+      </a-entity>
+      <a-entity position="2.8 0 0">
+        <a-circle class="token" token-data="key:CASA;label:Casa;display:🟡;type:ACTION" radius="0.42" color="#f1c40f"></a-circle>
+      </a-entity>
+    </a-entity>
+  </a-entity>
+
+  <!-- Panel con gestos (representados como planos con emoji/texto) -->
+  <a-entity id="gestures" position="0 -2 0"> 
+      
+    <a-entity position="-2 0 0" class="token" token-data="key:AFIRM;label:Afirmación;display:✊;type:GESTURE">
+      <a-plane width="0.8" height="0.8" color="#34495e" material="opacity: 0.9; side: double"></a-plane>
+      <a-text value="✊" align="center" width="2" position="0 0 0.01" color="#000000" scale="1.5 1.5 1.5"></a-text>
+    </a-entity>
+    
+    <a-entity position="-0.8 0 0" class="token" token-data="key:NEG;label:Negación;display:✋;type:GESTURE">
+      <a-plane width="0.8" height="0.8" color="#8b5a2b" material="opacity: 0.9; side: double"></a-plane>
+      <a-text value="✋" align="center" width="2" position="0 0 0.01" color="#000000" scale="1.5 1.5 1.5"></a-text>
+    </a-entity>
+    
+    <a-entity position="0.4 0 0" class="token" token-data="key:PREG;label:Pregunta;display:☝️;type:GESTURE">
+      <a-plane width="0.8" height="0.8" color="#005" material="opacity: 0.9; side: double"></a-plane>
+      <a-text value="☝️" align="center" width="2" position="0 0 0.01" color="#000000" scale="1.5 1.5 1.5"></a-text>
+    </a-entity>
+    
+    <a-entity position="1.6 0 0" class="token" token-data="key:FELIC;label:Felicidad;display:👍;type:GESTURE">
+      <a-plane width="0.8" height="0.8" color="#2d3436" material="opacity: 0.9; side: double"></a-plane>
+      <a-text value="👍" align="center" width="2" position="0 0 0.01" color="#000000" scale="1.5 1.5 1.5"></a-text>
+    </a-entity>
+    
+    <a-entity position="2.8 0 0" class="token" token-data="key:TRIST;label:Tristeza;display:😢;type:GESTURE">
+      <a-plane width="0.8" height="0.8" color="#9b59b6" material="opacity: 0.9; side: double"></a-plane>
+      <a-text value="😢" align="center" width="2" position="0 0 0.01" color="#000000" scale="1.5 1.5 1.5"></a-text>
+    </a-entity>
+    
+    <a-entity position="4.0 0 0" class="token" token-data="key:ATENC;label:Atención;display:👀;type:GESTURE">
+      <a-plane width="0.8" height="0.8" color="#e74c3c" material="opacity: 0.9; side: double"></a-plane>
+      <a-text value="👀" align="center" width="2" position="0 0 0.01" color="#000000" scale="1.5 1.5 1.5"></a-text>
+    </a-entity>
+
+  </a-entity>
+
+  <!-- Área donde se colocan los tokens seleccionados formando la frase en 3D -->
+  <a-entity id="sentenceArea" position="9 1.6 -2">
+    <a-text id="uiPhrase3d" value="Frase (3D): []" position="-1 1.0 0" width="6" color="#111"></a-text>
+  </a-entity>
+
+  <!-- Iluminación simple para la escena -->
+  <a-entity light="type: ambient; intensity: 0.9"></a-entity>
+  <a-entity light="type: directional; intensity: 0.5" position="-1 3 2"></a-entity>
+</a-scene>
+
+<script>
+  /* ===================================================================
+     Bloque JavaScript: lógica de interacción, audio y renderizado dinámico
+     Comentarios en español explican cada sección y las responsabilidades.
+     =================================================================== */
+
+  // Mapas de traducción y exportación
+  // TRANSL: texto legible que se usa para construir la 'traducción' mostrada en el panel
+  const TRANSL = {
+    ROJO: 'Yo', AZUL: 'Tú', MORADO: 'Él/Ella', NARANJA: 'Nosotros', MARRON: 'Ellos',
+    COMER: 'comer', ESTUDIAR: 'estudiar', DORMIR: 'dormir', TRABAJAR: 'trabajar', CASA: 'en la casa',
+    AFIRM: '', NEG: 'no', PREG: '?', FELIC: '(con felicidad)', TRIST: '(con tristeza)', ATENC: '(con atención)'
+  };
+
+  // TOKEN_TO_TEXT: convierte la clave de token en un símbolo/identificador para exportar (.asm)
+  const TOKEN_TO_TEXT = {
+    ROJO:'Yo', AZUL:'Tú', MORADO:'Él/Ella', NARANJA:'Nosotros', MARRON:'Ellos',
+    COMER:'Comer', ESTUDIAR:'Estudiar', DORMIR:'Dormir', TRABAJAR:'Trabajar', CASA:'Casa',
+    AFIRM:'AFIRM', NEG:'NEG', PREG:'PREG', FELIC:'FELIC', TRIST:'TRIST', ATENC:'ATENC'
+  };
+
+  /* ---------------------- Control de sonido -------------------------
+     - soundOn: bandera para habilitar/deshabilitar sonidos
+     - audioCtx: Web Audio API (creado al cargar). Atención: algunos navegadores
+       requieren una interacción del usuario para 'resume' el contexto (ver final).
+  */
+  let soundOn = true;
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  document.getElementById('toggleSound').addEventListener('click', ()=>{
+    soundOn = !soundOn;
+    document.getElementById('toggleSound').textContent = 'Sonido: ' + (soundOn ? 'ON' : 'OFF');
+  });
+
+  // beep: genera un breve tono usando Oscillator + Gain
+  // freq: frecuencia en Hz, time: duración en segundos
+  function beep(freq=880, time=0.06) {
+    if(!soundOn) return; // no hacer sonido si está desactivado
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    o.connect(g);
+    g.connect(audioCtx.destination);
+    g.gain.value = 0.001;
+    g.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.005);
+    o.start();
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + time);
+    o.stop(audioCtx.currentTime + time + 0.02);
+  }
+
+  // Estructura interna: array con tokens en orden (representa la frase construida)
+  let phrase = [];
+
+  // parseTokenData: convierte la cadena token-data="k:v;k:v" en objeto {k:v, ...}
+  // Ejemplo: "key:ROJO;label:Yo;display:🔴;type:PRONOUN"
+  function parseTokenData(s) {
+    if(!s) return {};
+    const parts = s.split(';').map(p => p.trim()).filter(Boolean);
+    const obj = {};
+    parts.forEach(p=>{
+      const [k, ...rest] = p.split(':');
+      obj[k.trim()] = rest.join(':').trim();
+    });
+    return obj;
+  }
+
+  // isLightHex: heurística para decidir si un color hexadecimal es claro
+  // Se usa para elegir color de texto/emoji contrastado sobre fondo.
+  function isLightHex(h) {
+    if(!h) return false;
+    const hx = h.replace('#','');
+    const full = hx.length === 3 ? hx.split('').map(c=>c+c).join('') : hx;
+    const r = parseInt(full.substring(0,2),16);
+    const g = parseInt(full.substring(2,4),16);
+    const b = parseInt(full.substring(4,6),16);
+    const lum = 0.2126*r + 0.7152*g + 0.0722*b;
+    return lum > 160;
+  }
+
+  // emojiToDataURL: dibuja un emoji en un canvas y devuelve un dataURL PNG.
+  // Esto evita problemas de renderizado de emoji en algunos elementos A-Frame.
+  function emojiToDataURL(emoji, size = 256, color = '#000') {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = Math.floor(size * 0.7) + 'px serif';
+    ctx.fillStyle = color;
+    ctx.fillText(emoji, size/2, size/2);
+    return c.toDataURL();
+  }
+
+  /* ---------------------- Conectar tokens en la escena -----------------
+     El script busca todos los elementos con la clase '.token' y los hace interactivos:
+     - Renderiza el emoji sobre la ficha (a-image)
+     - Añade efectos hover
+     - Añade listener click para insertar el token en la frase 3D
+  */
+  document.querySelectorAll('.token').forEach(el => {
+    // Encontrar el contenedor que tenga el atributo token-data
+    const dataContainer = el.closest('[token-data], .token') || el; 
+    if (!dataContainer) return;
+
+    const raw = dataContainer.getAttribute('token-data') || '';
+    const token = parseTokenData(raw);
+    
+    // Si no hay key no procesamos (defensa)
+    if(!token.key) return;
+    token.key = token.key.replace(/\s+/g,'').toUpperCase();
+    token.label = token.label || token.key;
+    token.display = token.display || token.label;
+    token.type = token.type || 'OTHER';
+
+    const clickableEl = dataContainer; 
+
+    // attachSourceEmoji: dibuja el emoji sobre la ficha fuente para mejorar la UX
+    (function attachSourceEmoji() {
+      if (clickableEl.querySelector('a-image.source-emoji')) return;
+      const colorPrimitive = clickableEl.querySelector('a-circle, a-plane') || clickableEl;
+      const tokenColor = colorPrimitive.getAttribute('color') || '#cccccc';
+      const emojiColor = isLightHex(tokenColor) ? '#000000' : '#FFFFFF';
+      const dataUrl = emojiToDataURL(token.display, 256, emojiColor);
+      const img = document.createElement('a-image');
+      img.className = 'source-emoji';
+      img.setAttribute('src', dataUrl);
+      if (colorPrimitive.tagName.toLowerCase() === 'a-circle') {
+        const radius = parseFloat(colorPrimitive.getAttribute('radius')) || 0.45;
+        img.setAttribute('width', radius * 2);
+        img.setAttribute('height', radius * 2);
+      } else {
+        img.setAttribute('width', 0.6);
+        img.setAttribute('height', 0.6);
+      }
+      img.setAttribute('position','0 0 0.02');
+      clickableEl.appendChild(img);
+    })();
+
+    // Animación simple al pasar el cursor
+    clickableEl.addEventListener('mouseenter', () => clickableEl.setAttribute('scale','1.15 1.15 1.15'));
+    clickableEl.addEventListener('mouseleave', () => clickableEl.setAttribute('scale','1 1 1'));
+
+    // Click: agregar token a la frase (2D + 3D)
+    clickableEl.addEventListener('click', (ev) => {
+      const colorPrimitive = clickableEl.querySelector('a-circle, a-plane') || clickableEl;
+      const color = colorPrimitive.getAttribute('color') || '#cccccc'; 
+      addTokenToPhrase(token, color, clickableEl);
+    });
+  });
+
+  /* addTokenToPhrase: agrega un token a la estructura lógica 'phrase' y
+     crea su representación en la escena 3D con una animación de 'pop'.
+     - token: objeto parseado de token-data
+     - color: color de fondo tomado del token origen
+  */
+  function addTokenToPhrase(token, color, sourceEl) {
+    const idx = phrase.length;
+    phrase.push(Object.assign({}, token, { color }));
+
+    // Actualiza la UI 2D (texto y traducción)
+    updateUI();
+
+    // Crear la primitiva 3D según el tipo (gesto -> plane, otros -> circle)
+    let newPrimitive;
+    let textScale = '1 1 1';
+    let textColor = '#FFF';
+
+  if (token.type === 'GESTURE') {
+    newPrimitive = document.createElement('a-plane');
+    newPrimitive.setAttribute('width', 0.7);
+    newPrimitive.setAttribute('height', 0.7);
+    newPrimitive.setAttribute('color', color);
+    textScale = '1.2 1.2 1.2';
+    function isLightHex(h) {
+      if(!h) return false;
+      const hx = h.replace('#','');
+      const full = hx.length === 3 ? hx.split('').map(c=>c+c).join('') : hx;
+      const r = parseInt(full.substring(0,2),16);
+      const g = parseInt(full.substring(2,4),16);
+      const b = parseInt(full.substring(4,6),16);
+      const lum = 0.2126*r + 0.7152*g + 0.0722*b;
+      return lum > 160;
+    }
+    textColor = isLightHex(color) ? '#000000' : '#FFFFFF';
+  } else {
+        newPrimitive = document.createElement('a-circle');
+        newPrimitive.setAttribute('radius', 0.35);
+        newPrimitive.setAttribute('color', color);
+        if (color === '#ecf0f1' || color === '#f1c40f') { 
+            textColor = '#000'; 
+        }
+    }
+    
+    // Posición objetivo según índice en la frase
+    newPrimitive.setAttribute('scale','0.01 0.01 0.01');
+    const targetX = idx * 0.8;
+    const targetY = 0;
+    const targetZ = 0;
+
+    newPrimitive.setAttribute('position', `${targetX} ${targetY} ${targetZ}`);
+    
+    // Etiqueta visual: emoji o texto
+    if (token.type === 'GESTURE') {
+      const img = document.createElement('a-image');
+      const emojiColor = textColor === '#000000' ? '#000000' : '#FFFFFF';
+      const dataUrl = emojiToDataURL(token.display, 256, emojiColor);
+      img.setAttribute('src', dataUrl);
+      img.setAttribute('width', 0.5);
+      img.setAttribute('height', 0.5);
+      img.setAttribute('position', '0 0 0.02');
+      newPrimitive.appendChild(img);
+    } else {
+      const text = document.createElement('a-text');
+      text.setAttribute('value', token.display);
+      text.setAttribute('align','center');
+      text.setAttribute('position','0 0 0.01');
+      text.setAttribute('width', 2);
+      text.setAttribute('scale', textScale);
+      text.setAttribute('color', textColor);
+      newPrimitive.appendChild(text);
+    }
+    document.querySelector('#sentenceArea').appendChild(newPrimitive);
+
+    // Animaciones: escala y pequeño rebote
+    newPrimitive.setAttribute('animation__scale', 'property: scale; to: 1 1 1; dur: 300; easing: easeOutElastic; elasticity: 300');
+    newPrimitive.setAttribute('animation__y', `property: position; to: ${targetX} ${targetY+0.06} ${targetZ}; dur: 180; dir: alternate; loop: false;`);
+    // Sonido de confirmación (frecuencia ligeramente dependiente del índice)
+    beep(900 - Math.min(idx*30, 400), 0.06);
+  }
+
+  // updateUI: sincroniza el panel 2D y el texto 3D con el contenido de 'phrase'
+  function updateUI() {
+    const phr = document.getElementById('phrase');
+    const tr = document.getElementById('trans');
+    const ui3d = document.getElementById('uiPhrase3d');
+
+    if(phrase.length === 0) {
+      phr.textContent = '[vacía]';
+      tr.textContent = '[—]';
+      ui3d.setAttribute('value','Frase (3D): [vacía]');
+      return;
+    }
+    // Muestra los 'display' (emojis / etiquetas) separados por espacio
+    const displays = phrase.map(t => t.display).join(' ');
+    phr.textContent = displays;
+    ui3d.setAttribute('value', 'Frase (3D): ' + displays);
+
+    // Generador de traducción sencillo: maneja 'no' (NEG), '?' (PREG) y emociones
+    const parts = [];
+    let isQuestion = false;
+    for (const tk of phrase) {
+      const k = tk.key;
+      if(k === 'PREG') { isQuestion = true; continue; }
+      if(k === 'NEG') { parts.push('no'); continue; }
+      if(k === 'FELIC' || k === 'TRIST' || k === 'ATENC') {
+        parts.push(TRANSL[k] || ('(' + tk.label + ')'));
+        continue;
+      }
+      parts.push(TRANSL[k] || tk.label);
+    }
+    let sentence = parts.join(' ').replace(/\s+/g,' ').trim();
+    if(isQuestion) sentence = sentence + '?';
+    tr.textContent = sentence;
+  }
+
+  /* UNDO y CLEAR: manipulan la estructura 'phrase' y la representación 3D
+     - UNDO: quita el último token añadido
+     - CLEAR: vacía toda la frase (mantiene el texto 3D resumen)
+  */
+  document.getElementById('undo').addEventListener('click', ()=>{
+    if(phrase.length === 0) return;
+    phrase.pop();
+    const sentenceAreaChildren = Array.from(document.querySelector('#sentenceArea').children);
+    const lastTokenNode = sentenceAreaChildren.slice().reverse().find(el => el.id !== 'uiPhrase3d');
+
+    if(lastTokenNode) lastTokenNode.parentNode.removeChild(lastTokenNode);
+    updateUI();
+  });
+
+  document.getElementById('clear').addEventListener('click', ()=>{
+    phrase = [];
+    const area = document.querySelector('#sentenceArea');
+    Array.from(area.children).forEach(child => {
+        if(child.id !== 'uiPhrase3d') {
+            area.removeChild(child);
+        }
+    });
+    updateUI();
+  });
+
+  // Export: construye un pequeño 'ensamblador' (texto) a partir de los tokens y lo abre en ventana nueva
+  document.getElementById('export').addEventListener('click', ()=>{
+    if(phrase.length === 0) return alert('Frase vacía.');
+    const lines = phrase.map(t => `PUSH_SYM ${TOKEN_TO_TEXT[t.key] || t.key}`);
+    lines.push(`PRINT_SEQ ${phrase.length}`);
+    lines.push('HALT');
+    const asm = lines.join('\n');
+    const w = window.open('', '_blank');
+    w.document.write('<pre>' + escapeHtml(asm) + '</pre>');
+    w.document.title = 'export.asm';
+  });
+
+  // escapeHtml: evita que caracteres especiales rompan el HTML al mostrar el asm
+  function escapeHtml(s){
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // init3dUI: asegura que el elemento resumen 3D (uiPhrase3d) exista
+  (function init3dUI(){
+    const area = document.querySelector('#sentenceArea');
+    if(!area.querySelector('#uiPhrase3d')) {
+      const uiText = document.createElement('a-text');
+      uiText.setAttribute('id','uiPhrase3d');
+      uiText.setAttribute('value','Frase (3D): [vacía]');
+      uiText.setAttribute('position','-2.0 1.0 0');
+      uiText.setAttribute('width','6');
+      uiText.setAttribute('color','#111');
+      area.appendChild(uiText);
+    }
+  })();
+
+  // Atención: muchos navegadores bloquean audio hasta interacción del usuario.
+  // Reanudar el AudioContext en el primer click del usuario si está suspendido.
+  document.addEventListener('click', ()=> {
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+  }, { once: true });
+</script>
+
+</body>
+</html>
